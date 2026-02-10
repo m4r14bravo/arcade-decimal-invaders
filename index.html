@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <title>Arcade Math Invaders — Decimales</title>
+  <style>
+    :root{
+      --text:#e9f2ff;
+      --shadow:0 10px 30px rgba(0,0,0,.45);
+    }
+    html,body{
+      height:100%; margin:0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background:#02050f; color:var(--text);
+      overflow:hidden;
+    }
+
+    #game{
+      position:fixed; inset:0;
+      overflow:hidden;
+      touch-action:none;
+      background:
+        radial-gradient(1200px 600px at 50% 0%, rgba(98,230,255,.12), transparent 55%),
+        radial-gradient(900px 500px at 10% 10%, rgba(255,77,109,.10), transparent 60%),
+        radial-gradient(700px 500px at 85% 20%, rgba(69,255,155,.10), transparent 60%),
+        #02050f;
+    }
+
+    /* Parallax */
+    .stars{
+      position:absolute; inset:-10%;
+      background-image:url("assets/background_stars_far.png");
+      background-repeat:repeat;
+      background-size:1024px 1024px;
+      opacity:.85;
+      transform: translate3d(0,0,0);
+      filter:saturate(1.05) contrast(1.05);
+    }
+    .stars.near{
+      background-image:url("assets/background_stars_near.png");
+      opacity:.55;
+      mix-blend-mode:screen;
+    }
+
+    #hud{
+      position:absolute; left:12px; right:12px; top:10px;
+      display:flex; align-items:center; justify-content:space-between;
+      gap:12px;
+      z-index:80;
+      pointer-events:none;
+    }
+    .hud-left,.hud-right{display:flex; align-items:center; gap:10px;}
+    .chip{
+      pointer-events:auto;
+      display:inline-flex; align-items:center; gap:8px;
+      padding:8px 12px;
+      border-radius:999px;
+      background:linear-gradient(180deg, rgba(10,18,35,.85), rgba(10,18,35,.55));
+      border:1px solid rgba(98,230,255,.22);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(6px);
+      user-select:none;
+    }
+    .chip button{
+      all:unset; cursor:pointer;
+      padding:6px 10px; border-radius:10px;
+      background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.10);
+    }
+    .chip button:active{transform: translateY(1px);}
+    .hearts{display:flex; gap:6px; align-items:center;}
+    .heart{
+      width:22px; height:22px;
+      background:url("assets/icon_heart.png") center/contain no-repeat;
+      image-rendering:pixelated;
+    }
+    .mono{font-variant-numeric: tabular-nums; letter-spacing:.5px;}
+
+    #message{
+      position:absolute; left:50%; top:60px; transform:translateX(-50%);
+      padding:10px 14px; border-radius:14px;
+      background:rgba(10,18,35,.75);
+      border:1px solid rgba(255,255,255,.12);
+      box-shadow: var(--shadow);
+      z-index:85;
+      max-width:min(720px, 92vw);
+      text-align:center;
+      opacity:0;
+      transition: opacity .15s ease;
+      pointer-events:none;
+      line-height:1.2;
+    }
+    #message.show{opacity:1;}
+
+    /* IMPORTANT: cards should fly "over" ground & baskets */
+    #playfield{position:absolute; inset:0; z-index:40;}
+
+    .card{
+      position:absolute;
+      width:auto;
+      height:auto;
+      padding: 14px 22px;
+      max-width: min(360px, 70vw);
+      background:url("assets/card_number_bg.png") center/100% 100% no-repeat;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      filter: drop-shadow(0 16px 18px rgba(0,0,0,.45));
+      user-select:none;
+      touch-action:none;
+    }
+
+    .card .txt{
+      width:auto;
+      max-width:100%;
+      text-align:center;
+      font-weight:800;
+      color:#eaf8ff;
+      font-size: clamp(20px, 3.3vh, 34px);
+      text-shadow: 0 3px 0 rgba(0,0,0,.55);
+      white-space:nowrap;
+      overflow:visible;
+      text-overflow:clip;
+      pointer-events:none;
+      padding: 38px 10px 30px 10px;   /* top right bottom left*/
+    }
+
+    /* Robust period bar */
+    .overline{
+      display:inline-block;
+      position:relative;
+      padding-top: 1px;
+      line-height: 1;
+      border-top: 3px solid #eaf8ff;
+    }
+
+    .card.dragging{
+      transform: scale(1.03);
+      filter: drop-shadow(0 20px 24px rgba(0,0,0,.55));
+      z-index:60;
+    }
+
+    /* Ground + baskets in a foreground layer */
+    #ground{
+      position:absolute; left:0; right:0; bottom:0;
+      height:min(32vh, 260px);
+      display:flex;
+      align-items:flex-end;
+      justify-content:center;
+      z-index:50;
+      pointer-events:none;
+    }
+    #ground .panel{
+      position:absolute;
+      left:0; bottom:0;
+      width:100vw;
+      height:100%;
+      background:url("assets/ground_panel.png") bottom center / 100% 100% no-repeat;
+      pointer-events:none;
+    }
+    #baskets{
+      position:absolute; left:50%;
+      bottom: clamp(8px, 2.2vh, 18px);
+      transform:translateX(-50%);
+      width:min(1200px, 98vw);
+      display:flex;
+      justify-content:space-between;
+      gap:min(18px, 2vw);
+      padding:0 10px;
+      z-index:55;
+      pointer-events:auto;
+    }
+
+    .basket{
+      flex:1 1 0;
+      position:relative;
+      aspect-ratio: 1 / 1.25;
+      max-height:210px;
+      min-height:110px;
+      border-radius:18px;
+      display:flex;
+      align-items:flex-end;
+      justify-content:center;
+      padding-bottom:6px;
+      user-select:none;
+      touch-action:none;
+    }
+
+    /* baskets from one spritesheet (assets/box_sheet.png) */
+    .basket::before{
+      content:"";
+      position:absolute; inset:0;
+      background-image: url("assets/box_sheet.png");
+      background-repeat: no-repeat;
+      background-size: 400% 100%;
+      background-position-x: var(--bx);
+      background-position-y: 46%;
+      filter: drop-shadow(0 18px 14px rgba(0,0,0,.45));
+    }
+
+    .basket .label{
+      position:relative;
+      z-index:2;
+      font-weight:800;
+      font-size: clamp(25px, 1.8vh, 16px);
+      padding:6px 10px;
+      border-radius:999px;
+      background: rgba(0,0,0,.35);
+      border:1px solid rgba(255,255,255,.10);
+      backdrop-filter: blur(4px);
+      margin-bottom:4px;
+      text-align:center;
+      line-height:1.1;
+    }
+    .basket.hot .label{
+      border-color: rgba(98,230,255,.45);
+      box-shadow: 0 0 0 2px rgba(98,230,255,.12);
+    }
+
+    /* FX layer ABOVE everything in the play area */
+    #fxLayer{
+      position:absolute;
+      inset:0;
+      z-index:70;
+      pointer-events:none;
+    }
+
+    /* Explosions sheet: 2048x512, frames 256x256, grid 8x2 */
+    .explosion{
+      position:absolute;
+      width:256px;
+      height:256px;
+      background:url("assets/explosions_sheet.png") 0 0 / 2048px 512px no-repeat;
+      pointer-events:none;
+      image-rendering: pixelated;
+      filter: drop-shadow(0 14px 16px rgba(0,0,0,.55));
+      transform-origin:center;
+    }
+
+    #overlay{
+      position:absolute; inset:0;
+      display:flex; align-items:center; justify-content:center;
+      background: radial-gradient(900px 500px at 50% 0%, rgba(98,230,255,.12), transparent 60%),
+                  rgba(0,0,0,.55);
+      z-index:90;
+    }
+    .modal{
+      width:min(760px, 92vw);
+      border-radius:18px;
+      padding:18px 18px 16px;
+      background: linear-gradient(180deg, rgba(10,18,35,.92), rgba(10,18,35,.70));
+      border:1px solid rgba(98,230,255,.22);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+    .modal h1{margin:0 0 10px; font-size: clamp(22px, 3.2vh, 34px); letter-spacing:.4px;}
+    .modal p{margin:0 0 10px; opacity:.92; line-height:1.25;}
+    .modal .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:12px;}
+    .modal .btn{
+      all:unset; cursor:pointer;
+      padding:10px 14px;
+      border-radius:12px;
+      background: rgba(98,230,255,.16);
+      border:1px solid rgba(98,230,255,.35);
+      font-weight:800;
+      box-shadow: 0 10px 18px rgba(0,0,0,.35);
+    }
+    .modal .btn:active{transform: translateY(1px);}
+    .tiny{font-size:13px; opacity:.85;}
+  </style>
+</head>
+
+<body>
+<div id="game" aria-label="Arcade Math Invaders">
+  <div class="stars" id="starsFar"></div>
+  <div class="stars near" id="starsNear"></div>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="chip mono">Puntos: <span id="score">0</span></div>
+      <div class="chip"><div class="hearts" id="hearts"></div></div>
+    </div>
+    <div class="hud-right">
+      <div class="chip mono">Tiempo: <span id="time">90</span>s</div>
+      <div class="chip">
+        <button id="soundBtn" title="Sonido">🔊</button>
+        <button id="pauseBtn" title="Pausa">⏸</button>
+        <button id="restartBtn" title="Reiniciar">↻</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="message"></div>
+  <div id="playfield"></div>
+  <div id="fxLayer"></div>
+
+  <div id="ground">
+    <div class="panel"></div>
+    <div id="baskets" role="group" aria-label="Cestas de clasificación">
+      <div class="basket" data-type="exacto" style="--bx:0%;" tabindex="0">
+        <div class="label">Exacto</div>
+      </div>
+      <div class="basket" data-type="puro" style="--bx:33.333%;" tabindex="0">
+        <div class="label">Periódico<br/>puro</div>
+      </div>
+      <div class="basket" data-type="mixto" style="--bx:66.666%;" tabindex="0">
+        <div class="label">Periódico<br/>mixto</div>
+      </div>
+      <div class="basket" data-type="no" style="--bx:100%;" tabindex="0">
+        <div class="label">Ni exacto<br/>ni periódico</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div class="modal">
+      <h1>Arcade Math Invaders — Decimales</h1>
+      <p>Arrastra cada número a la cesta correcta antes de que llegue al final.</p>
+      <p class="tiny">A veces verás el período con <b>…</b> y otras con <b>barra</b> (sobre el período).</p>
+      <div class="row">
+        <button class="btn" id="startBtn">Jugar</button>
+        <span class="tiny">En móvil: mantén pulsado y arrastra.</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $  = (sel, el=document) => el.querySelector(sel);
+  const $$ = (sel, el=document) => [...el.querySelectorAll(sel)];
+
+  const playfield  = $("#playfield");
+  const fxLayer    = $("#fxLayer");
+  const scoreEl    = $("#score");
+  const timeEl     = $("#time");
+  const heartsEl   = $("#hearts");
+  const msgEl      = $("#message");
+  const overlay    = $("#overlay");
+  const startBtn   = $("#startBtn");
+  const pauseBtn   = $("#pauseBtn");
+  const restartBtn = $("#restartBtn");
+  const soundBtn   = $("#soundBtn");
+  const baskets    = $$(".basket");
+  const starsFar   = $("#starsFar");
+  const starsNear  = $("#starsNear");
+
+  const clamp  = (v,a,b) => Math.max(a, Math.min(b,v));
+  const rand   = (a,b) => a + Math.random()*(b-a);
+  const choice = (arr) => arr[Math.floor(Math.random()*arr.length)];
+
+  // ============================
+  // AUDIO: SFX + CHIPTUNE LOOP (no files)
+  // ============================
+  const AudioArcade = (() => {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+
+    let unlocked = false;
+    let muted = false;
+
+    const master = ctx.createGain();
+    master.gain.value = 0.55;
+    master.connect(ctx.destination);
+
+    const musicBus = ctx.createGain();
+    musicBus.gain.value = 0.20;
+    musicBus.connect(master);
+
+    const sfxBus = ctx.createGain();
+    sfxBus.gain.value = 0.85;
+    sfxBus.connect(master);
+
+    function unlock(){
+      if(unlocked) return;
+      unlocked = true;
+      ctx.resume().catch(()=>{});
+    }
+
+    function setMuted(v){
+      muted = !!v;
+      master.gain.value = muted ? 0.0001 : 0.55;
+    }
+
+    function toggleMute(){
+      setMuted(!muted);
+      return muted;
+    }
+
+    function now(){ return ctx.currentTime; }
+
+    function beep(freq, dur, type="square", vol=0.18){
+      if(!unlocked || muted) return;
+      const t0 = now();
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+
+      g.gain.setValueAtTime(vol, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(g);
+      g.connect(sfxBus);
+
+      osc.start(t0);
+      osc.stop(t0 + dur);
+    }
+
+    function sfxOk(){
+      beep(880, 0.07, "square", 0.18);
+      setTimeout(()=>beep(1240, 0.08, "square", 0.16), 70);
+    }
+    function sfxBad(){
+      beep(220, 0.22, "sawtooth", 0.16);
+    }
+    function sfxBoom(){
+      if(!unlocked || muted) return;
+      for(let i=0;i<10;i++){
+        setTimeout(()=>beep(70 + Math.random()*120, 0.05, "square", 0.22), i*18);
+      }
+    }
+
+    // ---- music loop ----
+    const scale = [261.63, 293.66, 311.13, 349.23, 392.00, 415.30, 466.16, 523.25];
+    const melodySteps = [0,2,3,2, 0,2,5,4, 0,2,3,2, 0,7,6,4];
+    const bassSteps   = [0,0,0,0, 5,5,5,5, 3,3,3,3, 4,4,4,4];
+
+    let musicTimer = null;
+    let step = 0;
+
+    function playNote(freq, dur, wave="square", vol=0.10){
+      const t0 = now();
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, t0);
+
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(g);
+      g.connect(musicBus);
+
+      osc.start(t0);
+      osc.stop(t0 + dur);
+    }
+
+    function startMusic(){
+      if(!unlocked || muted) return;
+      if(musicTimer) return;
+
+      step = 0;
+      const STEP_MS = 140;
+
+      musicTimer = setInterval(() => {
+        if(!unlocked || muted) return;
+
+        const m = melodySteps[step % melodySteps.length];
+        const b = bassSteps[step % bassSteps.length];
+
+        playNote(scale[m], 0.12, "square", 0.11);      // melody
+        playNote(scale[b] / 2, 0.14, "triangle", 0.09); // bass
+
+        if(step % 4 === 0){
+          playNote(100, 0.03, "square", 0.04); // tiny perc
+        }
+
+        step++;
+      }, STEP_MS);
+    }
+
+    function stopMusic(){
+      if(musicTimer){
+        clearInterval(musicTimer);
+        musicTimer = null;
+      }
+    }
+
+    return { unlock, toggleMute, setMuted, startMusic, stopMusic, sfxOk, sfxBad, sfxBoom };
+  })();
+
+  function showMsg(text, kind="info", ms=900){
+    msgEl.innerHTML = text;
+    msgEl.style.borderColor =
+      kind==="ok"  ? "rgba(69,255,155,.45)" :
+      kind==="bad" ? "rgba(255,77,109,.45)" :
+                     "rgba(255,255,255,.12)";
+    msgEl.classList.add("show");
+    clearTimeout(showMsg._t);
+    showMsg._t = setTimeout(()=> msgEl.classList.remove("show"), ms);
+  }
+
+  function setHearts(n){
+    heartsEl.innerHTML = "";
+    for(let i=0;i<n;i++){
+      const d=document.createElement("div");
+      d.className="heart";
+      heartsEl.appendChild(d);
+    }
+  }
+
+  // ---------------- Explosions ----------------
+  const EXP = {
+    frameW: 256,
+    frameH: 256,
+    cols: 8,
+    rowExplosion: 0,
+    framesExplosion: 8,
+    rowText: 1,
+    colHit: 0,
+    framesHit: 4,
+    colMiss: 4,
+    framesMiss: 2,
+    msPerFrame: 70,
+    scale: 0.42
+  };
+
+  function spawnAnimAt(x, y, row, colStart, frames){
+    const el = document.createElement("div");
+    el.className = "explosion";
+    fxLayer.appendChild(el);
+    el.style.transform = `translate(${x - EXP.frameW/2}px, ${y - EXP.frameH/2}px) scale(${EXP.scale})`;
+
+    let f = 0;
+    const timer = setInterval(() => {
+      const col = colStart + f;
+      el.style.backgroundPosition = `${-col*EXP.frameW}px ${-row*EXP.frameH}px`;
+      f++;
+      if(f >= frames){
+        clearInterval(timer);
+        el.remove();
+      }
+    }, EXP.msPerFrame);
+  }
+
+  function centerFromRectInPlayfield(rect){
+    const pf = playfield.getBoundingClientRect();
+    return { x: rect.left - pf.left + rect.width/2, y: rect.top - pf.top + rect.height/2 };
+  }
+  function spawnExplosionAtRect(rect){ const {x,y}=centerFromRectInPlayfield(rect); spawnAnimAt(x,y,EXP.rowExplosion,0,EXP.framesExplosion); }
+  function spawnHitAtRect(rect){ const {x,y}=centerFromRectInPlayfield(rect); spawnAnimAt(x,y,EXP.rowText,EXP.colHit,EXP.framesHit); }
+  function spawnMissAtRect(rect){ const {x,y}=centerFromRectInPlayfield(rect); spawnAnimAt(x,y,EXP.rowText,EXP.colMiss,EXP.framesMiss); }
+
+  // ---------------- Number generator (short, max 6 decimals) ----------------
+  function digits(n){
+    let s="";
+    for(let i=0;i<n;i++) s += String(Math.floor(rand(0,10)));
+    return s;
+  }
+  function digitsNonZero(n){
+    let s="";
+    for(let i=0;i<n;i++) s += String(Math.floor(rand(1,10)));
+    return s;
+  }
+
+  function genExact(){
+    const sign = Math.random()<0.25 ? "-" : "";
+    const intPart = String(Math.floor(rand(0, 30)));
+    const len = choice([1,2,3,4,5,6]);
+    const dec = digits(len);
+    return { type:"exacto", html: `${sign}${intPart},${dec}`, explain: "Decimal exacto (termina)." };
+  }
+
+  function genPeriodicPure(){
+    const sign = Math.random()<0.18 ? "-" : "";
+    const intPart = String(Math.floor(rand(0, 12)));
+    const perLen = choice([1,2,3]);
+    const per = digitsNonZero(perLen);
+    const style = Math.random()<0.5 ? "ellipsis" : "bar";
+
+    if(style==="ellipsis"){
+      let shown = "";
+      while(shown.length + per.length <= 6) shown += per;
+      if(shown.length < 3) shown = (per + per).slice(0, Math.min(6, per.length*2));
+      return { type:"puro", html: `${sign}${intPart},${shown}…`, explain: "Periódico puro: el período empieza justo tras la coma." };
+    }
+    return { type:"puro", html: `${sign}${intPart},<span class="overline">${per}</span>`, explain: "Periódico puro: barra sobre el período." };
+  }
+
+  function genPeriodicMixed(){
+    const sign = Math.random()<0.18 ? "-" : "";
+    const intPart = String(Math.floor(rand(0, 20)));
+    const preLen = choice([1,2]);
+    const perLen = choice([1,2,3]);
+    const pre = digits(preLen);
+    const per = digitsNonZero(perLen);
+
+    let style = Math.random()<0.5 ? "ellipsis" : "bar";
+    const minNeeded = preLen + 2*perLen;
+
+    if(style==="ellipsis" && minNeeded <= 6){
+      let shown = pre + per + per;
+      while(shown.length + per.length <= 6) shown += per;
+      return { type:"mixto", html: `${sign}${intPart},${shown}…`, explain: "Periódico mixto: anteperíodo y luego período." };
+    }
+
+    return { type:"mixto", html: `${sign}${intPart},${pre}<span class="overline">${per}</span>`, explain: "Periódico mixto: anteperíodo + barra sobre el período." };
+  }
+
+  function genNonPeriodic(){
+    const variants = [
+      () => ({ html: "π = 3,141592…", explain: "π es irracional: no termina ni es periódico." }),
+      () => ({ html: "-5,345678…", explain: "Progresión evidente: no forma período." }),
+      () => ({ html: "0,510152…", explain: "Concatenación (5,10,15…): no es periódico." }),
+      () => ({ html: "3,212221…", explain: "Bloques crecientes: no hay período fijo." }),
+      () => ({ html: "0,101001…", explain: "Cada vez más ceros: no hay período fijo." }),
+    ];
+    const {html, explain} = choice(variants)();
+    return { type:"no", html, explain };
+  }
+
+  function generateItem(){
+    const roll = Math.random();
+    if(roll < 0.30) return genExact();
+    if(roll < 0.55) return genPeriodicPure();
+    if(roll < 0.80) return genPeriodicMixed();
+    return genNonPeriodic();
+  }
+
+  // ---------------- Game state ----------------
+  const state = {
+    running:false,
+    paused:false,
+    score:0,
+    timeLeft:90,
+    lives:3,
+    cards:[],
+    spawnTimer:0,
+    spawnEvery: 4.2,
+    fallSpeed:  22,
+    maxCards:   2,
+    elapsed:0
+  };
+
+  function reset(){
+    state.running=false;
+    state.paused=false;
+    state.score=0;
+    state.timeLeft=90;
+    state.lives=3;
+
+    for(const c of state.cards) c.el.remove();
+    state.cards=[];
+
+    state.spawnEvery=4.2;
+    state.spawnTimer = state.spawnEvery; // primer número rápido (porque al empezar ya está "a punto")
+    state.fallSpeed=22;
+    state.maxCards=2;
+    state.elapsed=0;
+
+    tick._nextDiff = null;
+
+    scoreEl.textContent="0";
+    timeEl.textContent=String(state.timeLeft);
+    setHearts(state.lives);
+    pauseBtn.textContent="⏸";
+    overlay.style.display="flex";
+
+    // audio
+    AudioArcade.stopMusic();
+  }
+
+  function start(){
+    overlay.style.display="none";
+    state.running=true;
+    state.paused=false;
+
+    // audio: unlock + start music (solo tras click real)
+    AudioArcade.unlock();
+    AudioArcade.startMusic();
+
+    lastT = performance.now();
+    requestAnimationFrame(tick);
+  }
+
+  function endModal(title, html){
+    state.running=false;
+    overlay.style.display="flex";
+    $(".modal h1").textContent = title;
+    $(".modal p").innerHTML = html;
+    startBtn.textContent = "Jugar otra vez";
+
+    // audio
+    AudioArcade.stopMusic();
+  }
+
+  function gameOver(){ endModal("Fin de partida", `Puntuación: <b>${state.score}</b>.`); }
+  function win(){ endModal("¡Tiempo!", `Puntuación: <b>${state.score}</b>.`); }
+
+  function loseLife(){
+    state.lives -= 1;
+    setHearts(state.lives);
+    if(state.lives <= 0) gameOver();
+  }
+
+  // ---------------- Cards ----------------
+  function placeCard(card){
+    card.el.style.transform = `translate(${card.x}px, ${card.y}px)`;
+  }
+  function removeCard(card){
+    const idx = state.cards.indexOf(card);
+    if(idx>=0) state.cards.splice(idx,1);
+    card.el.remove();
+  }
+
+  function basketAt(x,y){
+    for(const b of baskets){
+      const r=b.getBoundingClientRect();
+      const pad = 12;
+      if(x>=r.left-pad && x<=r.right+pad && y>=r.top-pad && y<=r.bottom+pad) return b;
+    }
+    return null;
+  }
+  function updateBasketHot(x,y){
+    const hot = basketAt(x,y);
+    for(const b of baskets) b.classList.toggle("hot", b===hot);
+  }
+  function clearBasketHot(){ for(const b of baskets) b.classList.remove("hot"); }
+
+  function handleDrop(card){
+    const cr = card.el.getBoundingClientRect();
+    let best=null, bestRatio=0;
+
+    for(const b of baskets){
+      const br = b.getBoundingClientRect();
+      const ix = Math.max(0, Math.min(cr.right, br.right) - Math.max(cr.left, br.left));
+      const iy = Math.max(0, Math.min(cr.bottom, br.bottom) - Math.max(cr.top, br.top));
+      const inter = ix * iy;
+      if(inter <= 0) continue;
+      const ratio = inter / (cr.width * cr.height);
+      if(ratio > bestRatio){ bestRatio = ratio; best = b; }
+    }
+
+    if(!best || bestRatio < 0.22) return;
+
+    const target = best.dataset.type;
+    if(target === card.type){
+      state.score += 10;
+      scoreEl.textContent = String(state.score);
+      showMsg(`✅ Correcto. ${card.explain}`, "ok", 900);
+      spawnHitAtRect(cr);
+
+      // audio
+      AudioArcade.sfxOk();
+    }else{
+      showMsg(`❌ Incorrecto. ${card.explain}`, "bad", 1100);
+      spawnMissAtRect(cr);
+      loseLife();
+
+      // audio
+      AudioArcade.sfxBad();
+    }
+    removeCard(card);
+  }
+
+  function createCard(){
+    const item = generateItem();
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `<div class="txt">${item.html}</div>`;
+    playfield.appendChild(el);
+
+    const pf = playfield.getBoundingClientRect();
+
+    // OJO: tu CSS en .card es auto. Mantenemos tu lógica original de ancho,
+    // para no reabrir el tema del tamaño ahora. (Si quieres, lo hacemos en otro paso.)
+    const cardW = Math.min(320, pf.width*0.62);
+
+    const y = 0;
+    const minSep = Math.max(26, cardW * 0.62);
+    let x = 8;
+    let tries = 0;
+    while(tries++ < 24){
+      x = rand(8, pf.width - cardW - 8);
+      let ok = true;
+      for(const other of state.cards){
+        if(other.y < 170){
+          if(Math.abs((other.x + other.w/2) - (x + cardW/2)) < minSep){
+            ok = false; break;
+          }
+        }
+      }
+      if(ok) break;
+    }
+
+    const card = {
+      el,
+      type: item.type,
+      explain: item.explain,
+      x, y,
+      w: cardW,
+      h: 96,
+      vy: state.fallSpeed * rand(0.90, 1.05),
+      dragging:false,
+      pointerId:null,
+      offX:0, offY:0
+    };
+
+    el.style.width = card.w + "px";
+    placeCard(card);
+
+    el.addEventListener("pointerdown", (e)=>{
+      if(!state.running || state.paused) return;
+      el.setPointerCapture(e.pointerId);
+      card.dragging=true;
+      card.pointerId=e.pointerId;
+      el.classList.add("dragging");
+      const r = el.getBoundingClientRect();
+      card.offX = e.clientX - r.left;
+      card.offY = e.clientY - r.top;
+      updateBasketHot(e.clientX, e.clientY);
+    });
+
+    el.addEventListener("pointermove", (e)=>{
+      if(!card.dragging || e.pointerId !== card.pointerId) return;
+      const pf = playfield.getBoundingClientRect();
+      card.x = clamp(e.clientX - pf.left - card.offX, 0, pf.width - card.w);
+      card.y = clamp(e.clientY - pf.top  - card.offY, -220, pf.height - 260);
+      placeCard(card);
+      updateBasketHot(e.clientX, e.clientY);
+    });
+
+    el.addEventListener("pointerup", (e)=>{
+      if(e.pointerId !== card.pointerId) return;
+      try{ el.releasePointerCapture(e.pointerId); }catch{}
+      card.dragging=false;
+      card.pointerId=null;
+      el.classList.remove("dragging");
+      clearBasketHot();
+      handleDrop(card);
+    });
+
+    el.addEventListener("pointercancel", ()=>{
+      card.dragging=false;
+      card.pointerId=null;
+      el.classList.remove("dragging");
+      clearBasketHot();
+    });
+
+    state.cards.push(card);
+  }
+
+  // ---------------- Loop ----------------
+  let lastT = performance.now();
+  let timeAcc = 0;
+  let parallaxT = 0;
+
+  function tick(t){
+    if(!state.running) return;
+
+    const dt = Math.min(0.033, (t - lastT)/1000);
+    lastT = t;
+
+    parallaxT += dt;
+    starsFar.style.backgroundPosition  = `${(-parallaxT*10)%1024}px ${(-parallaxT*5)%1024}px`;
+    starsNear.style.backgroundPosition = `${(-parallaxT*18)%1024}px ${(-parallaxT*10)%1024}px`;
+
+    if(state.paused){
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    state.elapsed += dt;
+
+    if(tick._nextDiff == null) tick._nextDiff = 12;
+    if(state.elapsed >= tick._nextDiff){
+      tick._nextDiff += 12;
+      state.maxCards   = Math.min(5, state.maxCards + 1);
+      state.spawnEvery = Math.max(2.6, state.spawnEvery - 0.25);
+      state.fallSpeed  = Math.min(70, state.fallSpeed + 6);
+    }
+
+    state.spawnTimer += dt;
+    if(state.spawnTimer >= state.spawnEvery){
+      state.spawnTimer = 0;
+      if(state.cards.length < state.maxCards) createCard();
+    }
+
+    const pf = playfield.getBoundingClientRect();
+    const basketsRect = $("#baskets").getBoundingClientRect();
+    const crashY = (basketsRect.bottom - pf.top) + 50;
+
+    for(const c of [...state.cards]){
+      if(!c.dragging){
+        c.y += c.vy * dt;
+        placeCard(c);
+      }
+      if(c.y + c.h >= crashY){
+        spawnExplosionAtRect(c.el.getBoundingClientRect());
+        showMsg("💥 Se escapó un número. Pierdes una vida.", "bad", 900);
+
+        // audio
+        AudioArcade.sfxBoom();
+
+        loseLife();
+        removeCard(c);
+        if(!state.running) return;
+      }
+    }
+
+    timeAcc += dt;
+    if(timeAcc >= 1){
+      timeAcc = 0;
+      state.timeLeft -= 1;
+      timeEl.textContent = String(state.timeLeft);
+      if(state.timeLeft <= 0){ win(); return; }
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // ---------------- Controls ----------------
+  pauseBtn.addEventListener("click", ()=>{
+    if(!state.running) return;
+    state.paused = !state.paused;
+    pauseBtn.textContent = state.paused ? "▶" : "⏸";
+    showMsg(state.paused ? "Pausa" : "Continuar", "info", 600);
+
+    if(state.paused) AudioArcade.stopMusic();
+    else AudioArcade.startMusic();
+  });
+
+  restartBtn.addEventListener("click", ()=>{
+    reset();
+  });
+
+  soundBtn.addEventListener("click", ()=>{
+    // unlock por si el primer click del usuario es aquí
+    AudioArcade.unlock();
+    const muted = AudioArcade.toggleMute();
+    soundBtn.textContent = muted ? "🔇" : "🔊";
+    showMsg(muted ? "Sonido desactivado" : "Sonido activado", "info", 650);
+  });
+
+  startBtn.addEventListener("click", ()=>{
+    $(".modal h1").textContent = "Arcade Math Invaders — Decimales";
+    $(".modal p").innerHTML = "Arrastra cada número a la cesta correcta antes de que llegue al final.";
+    startBtn.textContent = "Jugar";
+    reset();
+    start();
+  });
+
+  reset();
+})();
+</script>
+</body>
+</html>
